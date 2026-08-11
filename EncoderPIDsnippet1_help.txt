@@ -1,0 +1,88 @@
+4-WHEEL PID SPEED CONTROLLER — README
+======================================
+
+WHAT THIS DOES
+---------------
+Closed-loop speed control for 4 encoder-equipped DC motors (FL/FR/RL/RR)
+using the PID_v1 library. Reads encoder ticks, computes ticks-per-100ms
+as "speed", and drives PWM (EN pin) to hit a target speed.
+
+
+HARDWARE ASSUMPTIONS
+---------------------
+- Each wheel has an encoder wired to ENC_FL / ENC_FR / ENC_RL / ENC_RR
+  (must be interrupt-capable pins).
+- Each motor driver channel has an EN pin for PWM speed control.
+
+
+SETUP ORDER (call once, in setup())
+-------------------------------------
+1. encoderSetup()
+2. autoSetupPID()
+
+
+PER-RUN ORDER (every time you want to start a new run)
+---------------------------------------------------------
+1. resetEncoders()
+   - MUST be called before every fresh run.
+   - Without this, the first speed reading after a run will be
+     garbage (huge number) because it compares against tick counts
+     left over from the previous run.
+
+2. setSpeedPID(x)
+   - Sets the target speed (ticks per 100ms) for all 4 wheels.
+
+3. startPID()
+   - Turns the PID controllers on.
+
+4. Call recalibrateSpeed() repeatedly.
+   - Safe to call every loop iteration — it only actually
+     recalculates once every 100ms internally, so you don't need
+     to manually time it.
+
+5. endPID()
+   - Stops the PID from recalculating.
+   - This does NOT stop the motors. See next step.
+
+6. analogWrite(EN_FL, 0), analogWrite(EN_FR, 0), analogWrite(EN_RL, 0),
+   analogWrite(EN_RR, 0)
+   - MUST be called explicitly after endPID() to actually stop the
+     wheels. Without this, motors keep spinning at their last PWM
+     value forever.
+   - or if the code already handles setting EN (PWM) to 0, no need to touch
+
+
+EXAMPLE: "Go forward for 5 seconds, then stop"
+-------------------------------------------------
+void setup() {
+  encoderSetup();
+  autoSetupPID();
+  // set IN1/IN2 to forward here if your driver needs it
+}
+
+void loop() {
+  resetEncoders();
+  setSpeedPID(40);       // target: 40 ticks per 100ms
+  startPID();
+
+  unsigned long runStart = millis();
+  while (millis() - runStart < 5000) {
+    recalibrateSpeed();
+  }
+
+  endPID();
+  analogWrite(EN_FL, 0);
+  analogWrite(EN_FR, 0);
+  analogWrite(EN_RL, 0);
+  analogWrite(EN_RR, 0);
+
+  while (true) {}  // or whatever "end" means for your program
+}
+
+
+KNOWN LIMITATIONS
+-------------------
+- Sample time is fixed at 100ms (PID_SAMPLING_TIME).
+- Kp/Ki/Kd are shared across all 4 wheels, not individually tuned.
+  If wheels behave differently under load, consider separate gains
+  per wheel.
